@@ -62,7 +62,7 @@
         else
           throw "Unsupported system ${detected}: expected one of ${builtins.concatStringsSep ", " systems}";
 
-      # A host flake (this one, or a downstream one such as macos-host-kevin)
+      # A host flake (this one, or a downstream one such as host-macos-kevin)
       # calls this with its own `self`, the flake reference it upgrades from,
       # and extra modules. Everything in modules/dev.nix is inherited.
       mkHost =
