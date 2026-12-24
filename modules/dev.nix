@@ -8,17 +8,11 @@
 with lib;
 let
   cfg = config.devHost;
-
-  systemUpgrade = import ../pkgs/system-upgrade.nix {
-    inherit pkgs;
-    inherit (inputs.nix-darwin.packages.${pkgs.stdenv.hostPlatform.system}) darwin-rebuild;
-    flake = cfg.upgradeFlake;
-    extraFlags = "--impure";
-  };
 in
 {
   imports = [
     inputs.determinate.darwinModules.default
+    inputs.nixos-common.darwinModules.default
   ];
 
   options.devHost = {
@@ -73,103 +67,42 @@ in
 
     nixpkgs.config.allowUnfree = mkDefault true;
 
-    environment.systemPackages =
-      with pkgs;
-      flatten [
-        (python3.withPackages (
-          python-pkgs: with python-pkgs; [
-            black
-            flake8
-            isort
-            pandas
-            pip
-            requests
-          ]
-        ))
-        [
-          bun
-          cmake
-          curl
-          ffmpeg
-          gh
-          git
-          gnumake
-          mosh
-          nano
-          nixfmt
-          nodejs_latest
-          pre-commit
-          prek
-          ruff
-          uv
-          wget
-        ]
-        (optionals cfg.ccache [ ccache ])
-        (optionals cfg.containers [
-          docker-client
-          docker-compose
-          podman
-          podman-compose
-        ])
-        [ systemUpgrade ]
-        cfg.extraPackages
-      ];
-
-    programs.zsh.enable = true;
-    programs.direnv = {
-      enable = true;
-      nix-direnv.enable = true;
-    };
-
-    # Nix itself belongs to the Determinate installer; its settings go to
-    # /etc/nix/nix.custom.conf through this module.
-    nix.enable = false;
-    determinateNix.customSettings = {
-      experimental-features = [
-        "nix-command"
-        "flakes"
-      ];
-      keep-outputs = true;
-      keep-derivations = true;
-      extra-substituters = [
-        "https://nix-community.cachix.org?priority=41"
-        "https://numtide.cachix.org?priority=42"
-      ];
-      extra-trusted-public-keys = [
-        "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-        "numtide.cachix.org-1:2ps1kLBUWjxIneOy1Ik6cQjb41X0iXVXeHigGmycPPE="
-      ];
-      trusted-users = [
-        "root"
-        cfg.username
-        "@admin"
-      ];
-    };
-
-    # Daily upgrade, the launchd counterpart of nixos-wsl's systemd timer.
-    # launchd runs a calendar job missed during sleep once on wake. SUDO_USER
-    # is how the flake knows whom to configure (it is evaluated --impure), and
-    # root has no other way to supply it here.
-    launchd.daemons.system-upgrade = mkIf cfg.autoUpgrade {
-      serviceConfig = {
-        ProgramArguments = [ (getExe systemUpgrade) ];
-        StartCalendarInterval = [
-          {
-            Hour = cfg.upgradeHour;
-            Minute = 0;
-          }
+    nixosCommon = {
+      devTools = {
+        enable = true;
+        inherit (cfg) ccache containers;
+        python.packages = ps: [ ps.pip ];
+      };
+      # Nix itself belongs to the Determinate installer; these reach
+      # /etc/nix/nix.custom.conf through its module.
+      nix = {
+        enable = true;
+        caches.numtide = true;
+        keepBuildInputs = true;
+        trustedUsers = [
+          cfg.username
+          "@admin"
         ];
-        EnvironmentVariables = {
-          HOME = "/var/root";
-          SUDO_USER = cfg.username;
-        };
-        # A full evaluation and rebuild, unattended: be the process that yields.
-        ProcessType = "Background";
-        LowPriorityIO = true;
-        Nice = 19;
-        StandardOutPath = "/var/log/system-upgrade.log";
-        StandardErrorPath = "/var/log/system-upgrade.log";
+      };
+      upgrade = {
+        enable = true;
+        automatic = cfg.autoUpgrade;
+        flake = cfg.upgradeFlake;
+        hour = cfg.upgradeHour;
+        # The flake reads SUDO_USER to know whom to configure.
+        rebuildFlags = [ "--impure" ];
       };
     };
+
+    environment.systemPackages = [
+      pkgs.ffmpeg
+      pkgs.mosh
+      pkgs.pre-commit
+      pkgs.ruff
+      pkgs.uv
+    ]
+    ++ cfg.extraPackages;
+
+    programs.zsh.enable = true;
   };
 }

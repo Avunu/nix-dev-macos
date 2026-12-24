@@ -14,6 +14,10 @@
       url = "github:DeterminateSystems/determinate";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    nixos-common = {
+      url = "github:Avunu/nixos-common/release";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # Pre-commit hooks, run by `nix flake check` and installed by the devShell.
     git-hooks = {
       url = "github:cachix/git-hooks.nix";
@@ -86,7 +90,6 @@
             modules = [
               (import ./modules/dev.nix { inherit inputs; })
               {
-                # What `system-upgrade` compares against the repository's HEAD.
                 system.configurationRevision = self.rev or self.dirtyRev or null;
                 devHost = {
                   username = invokingUser;
@@ -97,13 +100,21 @@
             ++ modules;
           };
 
+          # The command does not depend on the user, so this needs no --impure.
           packages = forAllSystems (system: {
-            system-upgrade = import ./pkgs/system-upgrade.nix {
-              pkgs = nixpkgs.legacyPackages.${system};
-              darwin-rebuild = nix-darwin.packages.${system}.darwin-rebuild;
-              flake = upgradeFlake;
-              extraFlags = "--impure";
-            };
+            system-upgrade =
+              (nix-darwin.lib.darwinSystem {
+                inherit system;
+                modules = [
+                  (import ./modules/dev.nix { inherit inputs; })
+                  {
+                    devHost = {
+                      username = "nobody";
+                      inherit upgradeFlake;
+                    };
+                  }
+                ];
+              }).config.nixosCommon.upgrade.package;
           });
         };
 
